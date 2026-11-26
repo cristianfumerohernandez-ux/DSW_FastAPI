@@ -21,7 +21,8 @@
       "extensions": [
         "ms-python.python", // Soporte base de Python
         "ms-python.vscode-pylance", // Autocompletado inteligente de tipos
-        "charliermarsh.ruff" // El linter/formateador más rápido actual, de los creadores de uv
+        "charliermarsh.ruff", // El linter/formateador más rápido actual, de los creadores de uv
+        "bruno-api-client.bruno" // Bruno para pruebas
       ]
     }
   },
