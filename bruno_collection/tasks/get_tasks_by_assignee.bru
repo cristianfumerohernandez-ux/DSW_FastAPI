@@ -1,0 +1,19 @@
+meta {
+  name: get_tasks_by_assignee
+  type: http
+  seq: NaN
+}
+
+get {
+  url: {{base_url}}/task?assignee=ana.dev
+  body: none
+  auth: inherit
+}
+
+params:query {
+  assignee: ana.dev
+}
+
+settings {
+  encodeUrl: true
+}
