@@ -1,6 +1,9 @@
+from datetime import datetime, timezone
 from typing import Annotated
 from fastapi import FastAPI, HTTPException, Path, Query, status
 from enum import StrEnum
+
+from app.schemas import TaskCreate, TaskPriority, TaskPublic, TaskStatus, TaskUpdate
 
 app = FastAPI(
     title="TaskFlow RESTful API",
@@ -8,19 +11,6 @@ app = FastAPI(
     version="1.0.0",
 )
 
-
-# --- ENUMERACIONES (Inglés técnico) ---
-class TaskStatus(StrEnum):
-    PENDING = "pending"
-    IN_PROGRESS = "in_progress"
-    COMPLETED = "completed"
-    BLOCKED = "blocked"
-
-
-class TaskPriority(StrEnum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
 
 
 # --- DATOS INICIALES EN MEMORIA (Proyectos 1:N Tareas, y Dependencias entre Tareas) ---
@@ -184,30 +174,55 @@ async def get_tasks_dependencies(task_id: TaskIdPath) -> list[dict]:
     return [t for t in TASKS if t["id"] in dependency_ids]
 
 @app.get("/tasks/{task_id}/readiness", tags=["Tasks"])
-async def get_tasks_readiness(task_id: TaskIdPath) -> list[dict]:
-    """  Retrieve if the task dependenciess are completed  """
+async def get_tasks_readiness(task_id: TaskIdPath) -> dict:
+    """Return if the task is ready to start (All tasks that depends are completed)"""
     
-    task = next((t for t in TASKS if t["id"] == task_id), None)
-    
-    if task is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Task not found with id {task_id}",
-            )
-    
-    taskDependencies = task["depends_on"]
-    can_start = False
+    can_start = True
     blocking_task_ids = []
+    for task in TASKS:
+        if task["id"] == task_id:
+            if not task["is_start_node"]:
+                dependencies_id = task["depends_on"]
+                for task_dep in TASKS:
+                    if (
+                        task_dep["id"] in dependencies_id
+                        and task_dep["status"] != "completed"
+                    ):
+                        can_start = False
+                        blocking_task_ids.append(task_dep["id"])
+
+            return {
+                "task_id": task_id,
+                "title": task["title"],
+                "can_start": can_start,
+                "blocking_task_ids": blocking_task_ids,
+            }
+
+    # Si termina el bucle sin éxito, lanzamos un error HTTP 404 en formato JSON
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Task with id {task_id} not found",
+    )
     
-    for t in taskDependencies:
-        if t["id"] in task["depends_on"] and t["status"] != "completed":
-            blocking_task_ids.append(t)
-        if len(blocking_task_ids) == 0:
-            can_start = True
-    return { 
-            "task_id": task["id"],
-            "title": task["title"],
-            "can_start": can_start,
-            "blocking_task_ids": blocking_task_ids
-            
-        }
+@app.post(
+    '/task',
+    tags= ["Tasks"],
+    response_model= TaskPublic,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_task(task_id:TaskCreate) -> dict:
+    """Create a new task in pending status and assign a server-generated ID."""
+    new_id = max((t["id"] for t in TASKS), default=0) + 1
+
+    # Convertimos el DTO de entrada a diccionario y añadimos los campos del servidor
+    new_task = {
+        **task_id.model_dump(),
+        "id": new_id,
+        "status": TaskStatus.PENDING,
+        "created_at": datetime.now(timezone.utc),
+        "attachments": [],
+        "_internal_audit": "CONFIDENTIAL_AUTO",
+    }
+    TASKS.append(new_task)
+    return new_task  # FastAPI filtra "_internal_audit" gracias a response_model=TaskPublic    
+    
