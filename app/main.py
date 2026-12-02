@@ -182,3 +182,32 @@ async def get_tasks_dependencies(task_id: TaskIdPath) -> list[dict]:
 
     dependency_ids = task["depends_on"]
     return [t for t in TASKS if t["id"] in dependency_ids]
+
+@app.get("/tasks/{task_id}/readiness", tags=["Tasks"])
+async def get_tasks_readiness(task_id: TaskIdPath) -> list[dict]:
+    """  Retrieve if the task dependenciess are completed  """
+    
+    task = next((t for t in TASKS if t["id"] == task_id), None)
+    
+    if task is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Task not found with id {task_id}",
+            )
+    
+    taskDependencies = task["depends_on"]
+    can_start = False
+    blocking_task_ids = []
+    
+    for t in taskDependencies:
+        if t["id"] in task["depends_on"] and t["status"] != "completed":
+            blocking_task_ids.append(t)
+        if len(blocking_task_ids) == 0:
+            can_start = True
+    return { 
+            "task_id": task["id"],
+            "title": task["title"],
+            "can_start": can_start,
+            "blocking_task_ids": blocking_task_ids
+            
+        }
