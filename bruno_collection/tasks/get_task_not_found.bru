@@ -1,7 +1,7 @@
 meta {
   name: Get Non-Existent Task (404 Error)
   type: http
-  seq: 3
+  seq: 6
 }
 
 get {
@@ -18,6 +18,8 @@ assert {
   res.status: eq 404
   res.body.detail: contains not found
 }
+
 settings {
   encodeUrl: true
+  timeout: 0
 }

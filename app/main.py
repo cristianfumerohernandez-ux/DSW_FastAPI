@@ -2,39 +2,45 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated
 from pathlib import Path as FilePath
-from fastapi import FastAPI,File, UploadFile , HTTPException, Path, Query, status
+from fastapi import FastAPI, File, UploadFile, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from app.config import get_settings
 from enum import StrEnum
 
-from app.schemas import TaskCreate, TaskPriority, TaskPublic, TaskStatus, TaskUpdate, AttachmentPublic
+from app.schemas import (
+    TaskCreate,
+    TaskPriority,
+    TaskPublic,
+    TaskStatus,
+    TaskUpdate,
+    AttachmentPublic,
+)
+
+settings = get_settings()
 
 # Constantes de almacenamiento (en el Subcapítulo 3.5 las llevaremos a .env con pydantic-settings)
 
-UPLOAD_DIR = FilePath("uploads/pdfs")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB máximo
-
-
+# UPLOAD_DIR = FilePath("uploads/pdfs")
+# UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+# MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB máximo
 
 
 app = FastAPI(
-    title="TaskFlow RESTful API",
-    description="Project and sequential task workflow management API with dependencies and PDF attachments.",
-    version="1.0.0",
+    title=settings.app_name,
+    version=settings.api_version,
+    debug=settings.debug,
 )
 
-origins = [
-    "http://localhost:5500"
-]
+origins = ["http://localhost:5500"]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins = origins,
-    allow_credentials = True,
-    allow_methods = ["*"],
-    allow_headers= ["*"],
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
-
+MAX_FILE_SIZE_BYTES = settings.max_upload_size_mb * 1024 * 1024
 
 # --- DATOS INICIALES EN MEMORIA (Proyectos 1:N Tareas, y Dependencias entre Tareas) ---
 PROJECTS = [
@@ -49,11 +55,12 @@ TASKS = [
         "status": "completed",
         "priority": "high",
         "project_id": 1,
-        "created_at": datetime(2024,6,1,10,0 ,tzinfo = timezone.utc),
+        "created_at": datetime(2024, 6, 1, 10, 0, tzinfo=timezone.utc),
         "is_start_node": True,
         "is_end_node": False,
         "depends_on": [],  # Tarea de inicio: no depende de ninguna otra
         "assignees": ["ana.dev", "carlos.sec"],
+        "attachments": [],
         "_internal_audit": "CONFIDENTIAL_AUTO",  # Ocultado automáticamente por TaskPublic
     },
     {
@@ -62,11 +69,12 @@ TASKS = [
         "status": "in_progress",
         "priority": "high",
         "project_id": 1,
-        "created_at": datetime(2024,6,1,10,0 ,tzinfo = timezone.utc),
+        "created_at": datetime(2024, 6, 1, 10, 0, tzinfo=timezone.utc),
         "is_start_node": False,
         "is_end_node": False,
         "depends_on": [1],  # Requiere que la Tarea 1 esté completada
         "assignees": ["ana.dev"],
+        "attachments": [],
         "_internal_audit": "CONFIDENTIAL_AUTO",  # Ocultado automáticamente por TaskPublic
     },
     {
@@ -75,11 +83,12 @@ TASKS = [
         "status": "pending",
         "priority": "medium",
         "project_id": 1,
-        "created_at": datetime(2024,6,1,10,0 ,tzinfo = timezone.utc),
+        "created_at": datetime(2024, 6, 1, 10, 0, tzinfo=timezone.utc),
         "is_start_node": False,
         "is_end_node": True,
         "depends_on": [1, 2],  # Tarea final: depende de las tareas 1 y 2
         "assignees": ["carlos.sec", "elena.ops"],
+        "attachments": [],
         "_internal_audit": "CONFIDENTIAL_AUTO",  # Ocultado automáticamente por TaskPublic
     },
 ]
@@ -103,16 +112,27 @@ ProjectIdPath = Annotated[
 ]
 
 
+@app.get("/health", tags=["System"])
+async def health_check() -> dict:
+    """Return service status and active environment configuration."""
+    return {
+        "status": "ok",
+        "app_name": settings.app_name,
+        "version": settings.api_version,
+        "environment": settings.environment,
+        "max_upload_size_mb": settings.max_upload_size_mb,
+    }
+
+
 @app.get("/tasks", tags=["Tasks"])
 async def get_tasks(
     # Los valores de consulta opcionales se inicializan en None
     project_id: Annotated[
         int | None,
         Query(
-            gt = 0,
+            gt=0,
             title="Project ID",
             description="Unique positive integer identifier of the project",
-            
         ),
     ] = None,
     status: TaskStatus | None = None,
@@ -121,12 +141,21 @@ async def get_tasks(
         str | None,
         Query(max_length=50, description="Case-insensitive search by task title"),
     ] = None,
-    
-       # Parámetros de paginación robustos
-    skip: Annotated[int, Query(ge=0, description="Number of tasks to skip (offset)")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Maximum number of tasks to return")] = 20,
-    assignee: Annotated[str|None, Query(min_length=3, max_length=30, description="Filter tasks assigned to a specific username")] = None,
-    
+    # Parámetros de paginación robustos
+    skip: Annotated[
+        int, Query(ge=0, description="Number of tasks to skip (offset)")
+    ] = 0,
+    limit: Annotated[
+        int, Query(ge=1, le=100, description="Maximum number of tasks to return")
+    ] = 20,
+    assignee: Annotated[
+        str | None,
+        Query(
+            min_length=3,
+            max_length=30,
+            description="Filter tasks assigned to a specific username",
+        ),
+    ] = None,
 ) -> list[dict]:
     """Retrieve all tasks"""
     filtered_tasks = TASKS
@@ -143,7 +172,7 @@ async def get_tasks(
     if assignee:
         filtered_tasks = [t for t in filtered_tasks if assignee in t["assignees"]]
 
-    return filtered_tasks[skip : skip + limit ]
+    return filtered_tasks[skip : skip + limit]
 
 
 # 1. Ruta estática (¡siempre antes que /tasks/{task_id}!)
@@ -182,6 +211,7 @@ async def get_tasks_by_project(project_id: ProjectIdPath) -> list[dict]:
 
     return [task for task in TASKS if task["project_id"] == project_id]
 
+
 @app.get("/tasks/{task_id}/dependencies", tags=["Tasks"])
 async def get_tasks_dependencies(task_id: TaskIdPath) -> list[dict]:
     """Retrieve the dependencies of the task with the same id."""
@@ -202,10 +232,11 @@ async def get_tasks_dependencies(task_id: TaskIdPath) -> list[dict]:
     dependency_ids = task["depends_on"]
     return [t for t in TASKS if t["id"] in dependency_ids]
 
+
 @app.get("/tasks/{task_id}/readiness", tags=["Tasks"])
 async def get_tasks_readiness(task_id: TaskIdPath) -> dict:
     """Return if the task is ready to start (All tasks that depends are completed)"""
-    
+
     can_start = True
     blocking_task_ids = []
     for task in TASKS:
@@ -232,14 +263,15 @@ async def get_tasks_readiness(task_id: TaskIdPath) -> dict:
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Task with id {task_id} not found",
     )
-    
+
+
 @app.post(
-    '/task',
-    tags= ["Tasks"],
-    response_model= TaskPublic,
+    "/task",
+    tags=["Tasks"],
+    response_model=TaskPublic,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_task(task_in:TaskCreate) -> dict:
+async def create_task(task_in: TaskCreate) -> dict:
     """Create a new task in pending status and assign a server-generated ID."""
     new_id = max((t["id"] for t in TASKS), default=0) + 1
 
@@ -253,8 +285,11 @@ async def create_task(task_in:TaskCreate) -> dict:
         "_internal_audit": "CONFIDENTIAL_AUTO",
     }
     TASKS.append(new_task)
-    return new_task  # FastAPI filtra "_internal_audit" gracias a response_model=TaskPublic    
-    
+    return (
+        new_task  # FastAPI filtra "_internal_audit" gracias a response_model=TaskPublic
+    )
+
+
 # --- 2. UPDATE PARCIAL: Modificar solo los campos enviados (PATCH /tasks/{task_id}) ---
 @app.patch(
     "/tasks/{task_id}",
@@ -319,7 +354,10 @@ async def upload_task_attachment(
 
     # 1ª Barrera: Validar tipo MIME y extensión .pdf
     safe_original_name = FilePath(file.filename or "document.pdf").name
-    if file.content_type != "application/pdf" or not safe_original_name.lower().endswith(".pdf"):
+    if (
+        file.content_type != "application/pdf"
+        or not safe_original_name.lower().endswith(".pdf")
+    ):
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="Only valid PDF files (application/pdf) are allowed",
@@ -350,7 +388,7 @@ async def upload_task_attachment(
 
     # 4ª Barrera: Renombrar con UUID4 para evitar Path Traversal y colisiones en disco
     stored_filename = f"task_{task_id}_{uuid.uuid4().hex}.pdf"
-    destination_path = UPLOAD_DIR / stored_filename
+    destination_path = settings.upload_dir / stored_filename
     destination_path.write_bytes(content)
 
     # Registrar los metadatos en la lista de adjuntos de la tarea
