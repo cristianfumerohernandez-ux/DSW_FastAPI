@@ -4,6 +4,35 @@ from typing import Self
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
+
+# Ejercicio 1: Contratos DTO para proyectos y creación
+class ProjectBase(BaseModel):
+    """Shared properties and validation rules across Task DTOs."""
+    code : str = Field(
+        ...,
+        min_length=3,
+        max_length=10,
+        pattern= r"^[A-Z0-9\-]{3,10}$",
+        description= "Code of the project",
+        examples= ["PRJ-2026"],
+    )
+    name : str = Field(
+        ...,
+        min_length=5,
+        max_length=100,
+        description= "Name of the project"
+    )
+    description : str = Field(
+        default= None,
+        max_length=500,
+    )
+    
+
+ 
+class ProjectPublic (ProjectBase):
+    id : int
+    created_at: datetime
+    
 # ... (TaskStatus, TaskPriority y TaskBase definidos en el Subcapítulo 3.1) ...
 class TaskStatus(StrEnum):
     PENDING = "pending"
