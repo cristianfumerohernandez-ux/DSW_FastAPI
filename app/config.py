@@ -6,11 +6,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     """Application configuration loaded and validated from environment variables (.env)."""
-
     app_name: str = Field(default="TaskFlow RESTful API", min_length=3)
     api_version: str = Field(default="1.0.0")
     environment: str = Field(default="development")
     debug: bool = Field(default=False)
+    # Parámetros base de datos
+    database_url: str = Field(default="sqlite:///./taskflow.db")
 
     # Parámetros de subida de documentos PDF validados automáticamente
     upload_dir: FilePath = Field(default=FilePath("uploads/pdfs"))

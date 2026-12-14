@@ -5,7 +5,7 @@ import uuid
 
 from fastapi import APIRouter, File, HTTPException, Path, UploadFile, status
 
-
+from app.dependencies import TaskDep
 from app.annotates import AttachmentIdPath
 from app.mock_db import TASKS
 from app.routers import tasks
@@ -22,11 +22,6 @@ router = APIRouter(
     tags=["Attachments"],
     responses={404: {"description": "Attachment not found"}},
 )
-
-
-
-
-
 @router.post(
     "/tasks/{task_id}/attachments",
     response_model=AttachmentPublic,
@@ -34,21 +29,14 @@ router = APIRouter(
     tags=["Attachments"],
 )
 async def upload_task_attachment(
-    task_id: tasks.TaskIdPath,
+    task: TaskDep,
     file: Annotated[
         UploadFile,
         File(description="PDF document (technical spec or evidence, max 5 MB)"),
     ],
 ) -> dict:
     """Attach a validated PDF file to an existing task."""
-    # 0. Verificar que la tarea destino existe
-    target_task = next((t for t in TASKS if t["id"] == task_id), None)
-    if not target_task:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Task with id {task_id} not found",
-        )
-
+   
     # 1ª Barrera: Validar tipo MIME y extensión .pdf
     safe_original_name = FilePath(file.filename or "document.pdf").name
     if (
@@ -59,7 +47,6 @@ async def upload_task_attachment(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="Only valid PDF files (application/pdf) are allowed",
         )
-
     # Leer los bytes de forma asíncrona sin bloquear el Event Loop
     content = await file.read()
 
@@ -84,22 +71,22 @@ async def upload_task_attachment(
         )
 
     # 4ª Barrera: Renombrar con UUID4 para evitar Path Traversal y colisiones en disco
-    stored_filename = f"task_{task_id}_{uuid.uuid4().hex}.pdf"
+    stored_filename = f"task_{task["id"]}_{uuid.uuid4().hex}.pdf"
     destination_path = settings.upload_dir / stored_filename
     destination_path.write_bytes(content)
 
     # Registrar los metadatos en la lista de adjuntos de la tarea
-    attachment_id = len(target_task["attachments"]) + 1
+    attachment_id = len(task["attachments"]) + 1
     attachment_record = {
         "id": attachment_id,
-        "task_id": task_id,
+        "task_id": task["id"],
         "original_filename": safe_original_name,
         "stored_filename": stored_filename,
         "content_type": file.content_type,
         "file_size_bytes": file_size,
         "uploaded_at": datetime.now(timezone.utc),
     }
-    target_task["attachments"].append(attachment_record)
+    task["attachments"].append(attachment_record)
     return attachment_record
 
 
@@ -108,9 +95,8 @@ async def upload_task_attachment(
     response_model=list[AttachmentPublic],
     tags=["Attachments"],
 )
-async def get_attachments(task_id: tasks.TaskIdPath) -> list[AttachmentPublic]:
+async def get_attachments(task: TaskDep):
     """Retrieve the attachments of a task by its unique ID"""
-    task = await tasks.get_task_by_id(task_id)
     return task["attachments"]
 
 
