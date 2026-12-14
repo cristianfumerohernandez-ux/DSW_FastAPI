@@ -3,7 +3,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, status
 
-from app.mock_db import TASKS
+from app.annotates import ProjectIdPath, TaskIdPath
+from app.mock_db import PROJECTS, TASKS
 from app.schemas import TaskCreate, TaskPriority, TaskPublic, TaskStatus, TaskUpdate
 
 router = APIRouter(
@@ -12,15 +13,6 @@ router = APIRouter(
     responses={404: {"description": "Task not found"}},
 )
 
-# Alias reutilizables con Annotated para validar IDs positivos en las rutas
-TaskIdPath = Annotated[
-    int,
-    Path(
-        gt=0,
-        title="Task ID",
-        description="Unique positive integer identifier of the task",
-    ),
-]
 
 
 @router.get("", response_model=list[TaskPublic])
@@ -75,14 +67,14 @@ async def get_tasks(
 
 
 # 1. Ruta estática (¡siempre antes que /tasks/{task_id}!)
-@router.get("/start-nodes", response_model=list[TaskPublic] )
+@router.get("/start-nodes", response_model=list[TaskPublic])
 async def get_start_node_tasks() -> list[dict]:
     """Retrieve all initial tasks (start nodes) that have no prior dependencies."""
     return [task for task in TASKS if task["is_start_node"]]
 
 
 # 2. Ruta dinámica: Obtener una tarea por su ID o devolver 404 Not Found
-@router.get("/{task_id}",response_model=TaskPublic )
+@router.get("/{task_id}", response_model=TaskPublic)
 async def get_task_by_id(task_id: TaskIdPath) -> dict:
     """Retrieve a single task by its unique ID. Raises 404 if not found."""
     for task in TASKS:
@@ -96,7 +88,7 @@ async def get_task_by_id(task_id: TaskIdPath) -> dict:
     )
 
 
-@router.get("/{task_id}/dependencies",response_model=list[TaskPublic] )
+@router.get("/{task_id}/dependencies", response_model=list[TaskPublic])
 async def get_tasks_dependencies(task_id: TaskIdPath) -> list[dict]:
     """Retrieve the dependencies of the task with the same id."""
     task = next((t for t in TASKS if t["id"] == task_id), None)
@@ -219,3 +211,17 @@ async def delete_task(task_id: TaskIdPath) -> None:
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Task with id {task_id} not found",
     )
+
+
+@router.get("/projects/{project_id}/tasks",)
+async def get_tasks_by_project(project_id: ProjectIdPath) -> list[dict]:
+    """List all tasks belonging to a specific project ID."""
+    # Primero verificamos si el proyecto padre existe
+    project_exists = any(p["id"] == project_id for p in PROJECTS)
+    if not project_exists:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Project with id {project_id} not found",
+        )
+
+    return [task for task in TASKS if task["project_id"] == project_id]
