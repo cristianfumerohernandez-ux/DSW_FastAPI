@@ -1,7 +1,11 @@
 from datetime import datetime, timezone
+
+from sqlmodel import select
+from app.database import SessionDep
 from app.dependencies import ProjectDep
-from app.mock_db import PROJECTS
+
 from fastapi import APIRouter, HTTPException, Path, Query, status
+from app.models import Project
 from app.schemas import ProjectPublic, ProjectBase
 
 
@@ -14,37 +18,39 @@ router = APIRouter(
 
 
 @router.get(
-    "/projects",
     response_model=list[ProjectPublic],
     status_code=status.HTTP_201_CREATED,
 )
-async def get_projects() -> list[dict]:
-    filtered_projects = PROJECTS
-    return filtered_projects
+async def get_projects(session: SessionDep) -> list[dict]:
+    """  Return all the projects  """
+    stmt = select(Project)
+    return list (session.exec(stmt).all())
 
 @router.get(
-    "/projects/{project_id}",
+    "/{project_id}",
     response_model=ProjectPublic,
 )
 async def get_project_by_id(project: ProjectDep):
+    """ Return the project by id"""
     return project 
 
 @router.post(
-    "/projects",
     response_model=ProjectPublic,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_project(project: ProjectBase) -> ProjectPublic:
-    if any(p.get("code") == project.code for p in PROJECTS):
+def create_project(project_in: ProjectPublic, session: SessionDep) -> Project:
+    """Create a new project verifying code uniqueness in the database."""
+    existing = session.exec(
+        select(Project).where(Project.code == project_in.code)
+    ).first()
+    if existing:
         raise HTTPException(
-            status_code=status.HTPP_409_CONFLICT, detail="Project code already exists"
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Project with code '{project_in.code}' already exists",
         )
-    project_data = project.model_dump(exclude_none=True)
-    new_project = ProjectPublic(
-        id=max((p["id"] for p in PROJECTS), default=0) + 1,
-        # Pero hacerlo así mejor (id = max((p["id"] for p in PROJECTS), default=0) + 1)
-        created_at=datetime.now(timezone.utc),
-        **project_data,
-    )
-    PROJECTS.append(new_project.model_dump())
-    return new_project
+
+    db_project = Project.model_validate(project_in)
+    session.add(db_project)
+    session.commit()
+    session.refresh(db_project)
+    return db_project
