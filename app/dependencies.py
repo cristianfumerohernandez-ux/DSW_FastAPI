@@ -1,10 +1,12 @@
 from typing import Annotated
+
 from fastapi import Depends, HTTPException, Path, Query, status
 
 from app.config import Settings, get_settings
+from app.database import SessionDep
+
 # from app.mock_db import PROJECTS, TASKS
 from app.models import Project, Task
-from app.database import SessionDep
 
 # --- 1. ALIAS DE PARÁMETROS DE RUTA COMPARTIDOS ---
 TaskIdPath = Annotated[int, Path(gt=0, description="Unique positive task ID")]
